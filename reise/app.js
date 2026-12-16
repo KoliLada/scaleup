@@ -107,18 +107,9 @@
     var qs = m.questions || [];
 
     var res = '';
-    if (m.pdf_url) {
-      res += '<div class="resource"><div class="resource-head">' + I.pdf +
-        '<div><div class="r-kind">Dokument</div><div class="r-name">' + esc(m.pdf_name || 'Modul ' + m.number + '.pdf') + '</div></div></div>' +
-        '<div class="resource-actions"><a class="btn btn-small" href="' + esc(m.pdf_url) + '" target="_blank" rel="noopener">' + I.open + ' Lesen</a>' +
-        '<a class="btn btn-outline btn-small" href="' + esc(m.pdf_download) + '" download="' + esc(m.pdf_name || '') + '">' + I.download + ' Herunterladen</a></div></div>';
-    }
-    (m.extra || []).forEach(function (d) {
-      res += '<div class="resource"><div class="resource-head">' + I.pdf +
-        '<div><div class="r-kind">Dokument</div><div class="r-name">' + esc(d.name || 'Dokument.pdf') + '</div></div></div>' +
-        '<div class="resource-actions"><a class="btn btn-small" href="' + esc(d.url) + '" target="_blank" rel="noopener">' + I.open + ' Lesen</a>' +
-        '<a class="btn btn-outline btn-small" href="' + esc(d.download) + '" download="' + esc(d.name || '') + '">' + I.download + ' Herunterladen</a></div></div>';
-    });
+    var docs = [];
+    if (m.pdf_url) docs.push({ name: m.pdf_name || 'Modul ' + m.number + '.pdf', url: m.pdf_url, download: m.pdf_download });
+    (m.extra || []).forEach(function (d) { if (d.url) docs.push({ name: d.name || 'Dokument.pdf', url: d.url, download: d.download }); });
     if (m.audio_url) {
       res += '<div class="resource"><div class="resource-head">' + I.audio +
         '<div><div class="r-kind">Meditation</div><div class="r-name">' + esc(m.audio_name || 'Meditation') + '</div></div></div>' +
@@ -149,6 +140,7 @@
       (m.intro ? '<p class="lead">' + esc(m.intro) + '</p>' : '') +
       '</div></section>' +
       '<main class="r-main"><div class="narrow">' +
+      (docs.length ? '<section class="docs" aria-label="Dokumente"></section>' : '') +
       (res ? '<div class="resources">' + res + '</div>' : '') +
       (qs.length ? '<section class="reflection" aria-labelledby="refl-t"><div class="reflection-head">' +
         '<p class="eyebrow">Reflexion</p><h2 id="refl-t">Deine Antworten</h2></div>' + notice + questions +
@@ -157,6 +149,7 @@
         '</section>' : '') +
       '</div></main>';
     bind();
+    if (docs.length) UI.docViewer(root.querySelector('.docs'), docs);
     if (!submitted && qs.length) bindAnswers(m);
   }
 

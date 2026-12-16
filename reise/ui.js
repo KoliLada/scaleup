@@ -246,6 +246,130 @@
     });
   }
 
+  /* ---------- Dokument-Anzeige (pdf.js, funktioniert auch auf Handys) ---------- */
+  var PDFJS_DIR = 'vendor/pdfjs-3.11.174/';
+  var pdfJsPromise = null;
+  function loadPdfJs() {
+    if (pdfJsPromise) return pdfJsPromise;
+    pdfJsPromise = new Promise(function (resolve, reject) {
+      if (window.pdfjsLib) return resolve(window.pdfjsLib);
+      var s = document.createElement('script');
+      s.src = PDFJS_DIR + 'pdf.min.js';
+      s.onload = function () {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_DIR + 'pdf.worker.min.js';
+        resolve(window.pdfjsLib);
+      };
+      s.onerror = function () { pdfJsPromise = null; reject(new Error('PDF-Anzeige konnte nicht geladen werden.')); };
+      document.head.appendChild(s);
+    });
+    return pdfJsPromise;
+  }
+
+  /* docs: [{ name, url, download }] — zeigt die Dokumente direkt auf der Seite an,
+     bei mehreren mit Reitern zum Umschalten. */
+  function docViewer(el, docs) {
+    if (!docs.length) return;
+    var current = 0, task = null, observer = null, resizeTimer = null, lastWidth = 0;
+    el.innerHTML =
+      (docs.length > 1 ? '<div class="doc-tabs" role="tablist" aria-label="Dokumente">' + docs.map(function (d, i) {
+        return '<button type="button" role="tab" class="doc-tab" data-doc="' + i + '" aria-selected="' + (i === 0) + '">' + I.pdf + '<span>' + esc(niceName(d.name)) + '</span></button>';
+      }).join('') + '</div>' : '') +
+      '<div class="doc-viewer"><div class="doc-bar">' +
+        '<div class="doc-title">' + I.pdf + '<div><div class="doc-name"></div><div class="doc-meta"></div></div></div>' +
+        '<div class="doc-actions">' +
+          '<a class="btn btn-small" data-doc-download>' + I.download + ' Herunterladen</a>' +
+          '<a class="btn btn-outline btn-small doc-open" data-doc-open target="_blank" rel="noopener" title="In neuem Tab öffnen">' + I.open + '<span class="sr-only">In neuem Tab öffnen</span></a>' +
+        '</div></div>' +
+      '<div class="doc-pages" tabindex="0" aria-label="Dokument"></div></div>';
+    var pagesEl = el.querySelector('.doc-pages');
+
+    function niceName(n) { return String(n || 'Dokument').replace(/\.pdf$/i, '').replace(/[-_]+/g, ' '); }
+
+    function show(i) {
+      current = i;
+      var d = docs[i];
+      el.querySelectorAll('.doc-tab').forEach(function (t) { t.setAttribute('aria-selected', String(+t.getAttribute('data-doc') === i)); });
+      el.querySelector('.doc-name').textContent = niceName(d.name);
+      el.querySelector('.doc-meta').textContent = 'Wird geladen …';
+      var dl = el.querySelector('[data-doc-download]');
+      dl.href = d.download || d.url; dl.setAttribute('download', d.name || '');
+      el.querySelector('[data-doc-open]').href = d.url;
+      pagesEl.innerHTML = '<div class="doc-loading">Dokument wird geladen …</div>';
+      pagesEl.scrollTop = 0;
+      if (observer) observer.disconnect();
+      if (task) { task.destroy(); task = null; }
+      loadPdfJs().then(function (lib) {
+        task = lib.getDocument({ url: d.url, isEvalSupported: false });
+        var mine = task;
+        return task.promise.then(function (pdf) {
+          if (mine !== task) return;
+          return layout(pdf);
+        });
+      }).catch(function (err) {
+        if (current !== i) return;
+        el.querySelector('.doc-meta').textContent = '';
+        pagesEl.innerHTML = '<div class="doc-loading">Das Dokument lässt sich hier gerade nicht anzeigen. ' +
+          '<a href="' + esc(d.url) + '" target="_blank" rel="noopener">In neuem Tab öffnen</a></div>';
+        if (window.console) console.warn(err);
+      });
+    }
+
+    function layout(pdf) {
+      var n = pdf.numPages;
+      el.querySelector('.doc-meta').textContent = n + (n === 1 ? ' Seite' : ' Seiten');
+      pagesEl.innerHTML = '';
+      lastWidth = pagesEl.clientWidth;
+      var sheets = [];
+      for (var p = 1; p <= n; p++) {
+        var sheet = document.createElement('div');
+        sheet.className = 'doc-page';
+        sheet.setAttribute('data-page', p);
+        sheet.style.aspectRatio = '210 / 297';
+        pagesEl.appendChild(sheet);
+        sheets.push(sheet);
+      }
+      function render(sheet) {
+        if (sheet._rendered) return;
+        sheet._rendered = true;
+        pdf.getPage(+sheet.getAttribute('data-page')).then(function (page) {
+          var base = page.getViewport({ scale: 1 });
+          sheet.style.aspectRatio = base.width + ' / ' + base.height;
+          var w = sheet.clientWidth || pagesEl.clientWidth;
+          var dpr = Math.min(window.devicePixelRatio || 1, 2);
+          var vp = page.getViewport({ scale: (w / base.width) * dpr });
+          var canvas = document.createElement('canvas');
+          canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
+          return page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise.then(function () {
+            sheet.innerHTML = ''; sheet.appendChild(canvas);
+          });
+        }).catch(function () { sheet._rendered = false; });
+      }
+      if ('IntersectionObserver' in window) {
+        observer = new IntersectionObserver(function (entries) {
+          entries.forEach(function (e) { if (e.isIntersecting) render(e.target); });
+        }, { root: pagesEl, rootMargin: '600px 0px' });
+        sheets.forEach(function (s) { observer.observe(s); });
+      } else {
+        sheets.forEach(render);
+      }
+      pagesEl._rerender = function () {
+        sheets.forEach(function (s) { if (s._rendered) { s._rendered = false; if (observer) { observer.unobserve(s); observer.observe(s); } else render(s); } });
+      };
+    }
+
+    el.querySelectorAll('.doc-tab').forEach(function (t) {
+      t.addEventListener('click', function () { var i = +t.getAttribute('data-doc'); if (i !== current) show(i); });
+    });
+    window.addEventListener('resize', function () {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(function () {
+        if (!document.body.contains(pagesEl)) return;
+        if (Math.abs(pagesEl.clientWidth - lastWidth) > 40 && pagesEl._rerender) { lastWidth = pagesEl.clientWidth; pagesEl._rerender(); }
+      }, 250);
+    });
+    show(0);
+  }
+
   function autoGrow(ta) {
     function fit() { ta.style.height = 'auto'; ta.style.height = Math.max(ta.scrollHeight + 2, 144) + 'px'; }
     ta.addEventListener('input', fit); fit();
@@ -253,6 +377,6 @@
 
   window.UI = {
     esc: esc, I: I, toast: toast, dialog: dialog, header: header, bindChrome: bindChrome,
-    loginView: loginView, handleAuthLink: handleAuthLink, changePasswordDialog: changePasswordDialog, autoGrow: autoGrow
+    loginView: loginView, handleAuthLink: handleAuthLink, changePasswordDialog: changePasswordDialog, autoGrow: autoGrow, docViewer: docViewer
   };
 })();
