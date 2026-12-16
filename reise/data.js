@@ -12,6 +12,17 @@
   var MODULE_COUNT = 12;
   var INTERVAL_DAYS = 14;
 
+  /* Kommt die Seite von einem Link aus einer E-Mail (Passwort zurücksetzen)?
+     Muss sofort beim Laden gelesen werden, bevor der Hash-Router ihn ändert. */
+  var AUTH_LINK = (function () {
+    var h = location.hash || '';
+    if (/[#&]type=recovery/.test(h)) return { type: 'recovery' };
+    if (/[#&](error_code|error_description)=/.test(h)) {
+      return { type: 'error', message: 'Der Link ist abgelaufen oder wurde schon benutzt. Fordere einfach unten einen neuen an.' };
+    }
+    return null;
+  })();
+
   /* ---------- Datums-Helfer (Tage als 'YYYY-MM-DD', lokale Zeit) ---------- */
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function toStr(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
@@ -186,6 +197,7 @@
     signOut: function () { var s = demoLoad(); s.session = null; demoSave(s); return delay(); },
     session: function () { var s = demoLoad(); return delay(s.session ? { id: s.session } : null); },
     changePassword: function () { return delay(); },
+    requestReset: function () { return delay(); },
     me: function () {
       var s = demoLoad();
       return delay(clone(s.profiles.filter(function (p) { return p.id === s.session; })[0] || null));
@@ -207,6 +219,7 @@
           questions: open ? m.questions : [],
           pdf_name: open ? m.pdf_name : null, pdf_url: pdf, pdf_download: pdf,
           audio_name: open ? m.audio_name : null, audio_url: audio, audio_download: audio,
+          extra: open ? (m.extra_docs || []).map(function (d) { var u = demoFileUrl(d.path); return { name: d.name, url: u, download: u }; }).filter(function (d) { return d.url; }) : [],
           status: sub.status || null, answers: sub.answers || [], feedback: sub.feedback || [],
           submitted_at: sub.submitted_at || null, feedback_at: sub.feedback_at || null
         };
@@ -340,6 +353,8 @@
     if (/Invalid login credentials/i.test(m)) return 'E-Mail oder Passwort stimmen nicht.';
     if (/already registered|already been registered/i.test(m)) return 'Diese E-Mail-Adresse hat schon einen Zugang.';
     if (/Password should be at least/i.test(m)) return 'Das Passwort muss mindestens 8 Zeichen haben.';
+    if (/rate limit|only request this after/i.test(m)) return 'Gerade wurden zu viele E-Mails angefordert. Bitte versuch es in ein paar Minuten noch einmal.';
+    if (/should be different from the old/i.test(m)) return 'Bitte wähle ein anderes Passwort als das bisherige.';
     if (/Failed to fetch|NetworkError/i.test(m)) return 'Keine Verbindung zum Server. Bitte prüfe deine Internetverbindung.';
     return m;
   }
@@ -373,6 +388,11 @@
     changePassword: function (pw) {
       return sb().then(function (c) { return c.auth.updateUser({ password: pw }); }).then(check);
     },
+    requestReset: function (email) {
+      return sb().then(function (c) {
+        return c.auth.resetPasswordForEmail(email.trim(), { redirectTo: location.origin + location.pathname });
+      }).then(check);
+    },
     me: function () {
       return sb().then(function (c) {
         return c.auth.getUser().then(function (r) {
@@ -393,12 +413,16 @@
         rows.forEach(function (m) {
           if (m.pdf_path) { paths.push(m.pdf_path); names[m.pdf_path] = m.pdf_name; }
           if (m.audio_path) { paths.push(m.audio_path); names[m.audio_path] = m.audio_name; }
+          (m.extra_docs || []).forEach(function (d) { if (d && d.path) { paths.push(d.path); names[d.path] = d.name; } });
         });
         return signedUrls(client, paths, names).then(function (urls) {
           return rows.map(function (m) {
             var p = urls[m.pdf_path] || {}, a = urls[m.audio_path] || {};
             m.pdf_url = p.view || null; m.pdf_download = p.download || null;
             m.audio_url = a.view || null; m.audio_download = a.download || null;
+            m.extra = (m.extra_docs || []).filter(function (d) { return d && urls[d.path]; }).map(function (d) {
+              return { name: d.name, url: urls[d.path].view, download: urls[d.path].download };
+            });
             m.answers = m.answers || []; m.feedback = m.feedback || []; m.questions = m.questions || [];
             return m;
           });
@@ -482,6 +506,7 @@
           return c.from('modules').update({
             title: m.title, intro: m.intro, questions: m.questions,
             pdf_path: m.pdf_path, pdf_name: m.pdf_name, audio_path: m.audio_path, audio_name: m.audio_name,
+            extra_docs: m.extra_docs || [],
             updated_at: new Date().toISOString()
           }).eq('id', m.id);
         }).then(check);
@@ -519,6 +544,12 @@
   var api = LIVE ? Live : Demo;
   api.mode = LIVE ? 'live' : 'demo';
   api.kontakt = CFG.kontakt || 'carla@innercraft.com';
+  api.authLink = function () { return AUTH_LINK; };
+  api.clearAuthLink = function () {
+    AUTH_LINK = null;
+    if (history.replaceState) history.replaceState(null, '', location.pathname + location.search);
+    else location.hash = '';
+  };
   api.util = {
     today: today, addDays: addDays, fmtDate: fmtDate, fmtShort: fmtShort,
     effectiveRelease: effectiveRelease, isOpen: isOpen, randomPassword: randomPassword,

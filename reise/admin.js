@@ -360,14 +360,15 @@
   /* ---------------- Module ---------------- */
   function viewModules() {
     var list = snap.modules.map(function (m) {
-      var parts = [m.pdf_path ? 'PDF' : 'kein PDF', m.audio_path ? 'Meditation' : null, (m.questions || []).length + ' Fragen'].filter(Boolean);
+      var nd = (m.pdf_path ? 1 : 0) + (m.extra_docs || []).length;
+      var parts = [nd ? nd + (nd === 1 ? ' Dokument' : ' Dokumente') : 'kein Dokument', m.audio_path ? 'Meditation' : null, (m.questions || []).length + ' Fragen'].filter(Boolean);
       return '<li><a class="module-item" href="#/modul/' + m.number + '">' +
         '<span class="module-num">' + m.number + '</span><span><span class="m-title">' + esc(m.title || 'Ohne Titel') + '</span>' +
         '<span class="m-meta" style="display:block">' + esc(parts.join(' · ')) + '</span></span>' +
         (m.pdf_path ? '<span class="chip chip-done">bereit</span>' : '<span class="chip chip-draft">unvollständig</span>') + '</a></li>';
     }).join('');
     page('modules', 'Module', 'Verwaltung', '<ul class="module-list">' + list + '</ul>',
-      'Hier legst du für jedes Modul das PDF, die Meditation und die Reflexionsfragen fest.');
+      'Hier legst du für jedes Modul die Dokumente, die Meditation und die Reflexionsfragen fest.');
   }
 
   function viewModuleEdit(num) {
@@ -384,7 +385,10 @@
       '<form class="narrow card" id="m-form" novalidate style="margin:0 auto">' +
       '<div class="field"><label for="m-title">Titel</label><input class="input" id="m-title" value="' + esc(m.title) + '" /></div>' +
       '<div class="field" style="margin-top:1.2rem"><label for="m-intro">Einleitung (kurz, erscheint oben auf der Modulseite)</label><textarea class="textarea" id="m-intro" style="min-height:6rem">' + esc(m.intro) + '</textarea></div>' +
-      fileRow('pdf', 'PDF-Dokument', 'application/pdf,.pdf') +
+      '<div class="field" style="margin-top:1.4rem"><label for="f-docs">Dokumente (PDF)</label>' +
+      '<p class="small muted" style="margin:.2rem 0 .6rem">Du kannst mehrere PDFs auf einmal auswählen. Sie erscheinen in dieser Reihenfolge direkt auf der Modulseite.</p>' +
+      '<ul class="doc-admin-list" id="cur-docs"></ul>' +
+      '<input type="file" id="f-docs" accept="application/pdf,.pdf" multiple class="sans small" /></div>' +
       fileRow('audio', 'Meditation (optional, MP3 oder M4A)', 'audio/*,.mp3,.m4a,.wav') +
       '<div class="field" style="margin-top:1.4rem"><label for="m-q">Reflexionsfragen — eine Frage pro Zeile</label>' +
       '<textarea class="textarea" id="m-q" style="min-height:12rem">' + esc((m.questions || []).join('\n')) + '</textarea></div>' +
@@ -392,6 +396,30 @@
       '<button class="btn" type="submit">Speichern</button></form>');
 
     var removeAudio = false;
+    // Alle Dokumente als eine Liste: das erste ist das Haupt-PDF (pdf_path), der Rest extra_docs.
+    var docs = (m.pdf_path ? [{ path: m.pdf_path, name: m.pdf_name }] : []).concat(m.extra_docs || []);
+    var pending = [];
+    function drawDocs() {
+      var ul = $('#cur-docs');
+      var rows = docs.map(function (d, i) {
+        return '<li><span class="doc-admin-name"><a href="#" data-doc-view="' + i + '">' + esc(d.name || 'Dokument') + '</a></span>' +
+          (i > 0 ? '<button type="button" class="link-btn" data-doc-up="' + i + '">nach oben</button>' : '') +
+          '<button type="button" class="link-btn" data-doc-rm="' + i + '">entfernen</button></li>';
+      }).concat(pending.map(function (f) {
+        return '<li><span class="doc-admin-name">' + esc(f.name) + '</span><span class="muted">wird beim Speichern hochgeladen</span></li>';
+      }));
+      ul.innerHTML = rows.length ? rows.join('') : '<li class="muted">Noch keine Dokumente</li>';
+      ul.querySelectorAll('[data-doc-rm]').forEach(function (b) { b.addEventListener('click', function () { docs.splice(+b.getAttribute('data-doc-rm'), 1); drawDocs(); }); });
+      ul.querySelectorAll('[data-doc-up]').forEach(function (b) { b.addEventListener('click', function () {
+        var i = +b.getAttribute('data-doc-up'); var d = docs.splice(i, 1)[0]; docs.splice(i - 1, 0, d); drawDocs();
+      }); });
+      ul.querySelectorAll('[data-doc-view]').forEach(function (a) { a.addEventListener('click', function (e) {
+        e.preventDefault(); var w = window.open('', '_blank');
+        Reise.admin.fileUrl(docs[+a.getAttribute('data-doc-view')].path).then(function (u) { if (u && w) w.location = u; else if (w) w.close(); });
+      }); });
+    }
+    drawDocs();
+    $('#f-docs').addEventListener('change', function () { pending = Array.prototype.slice.call(this.files); drawDocs(); });
     $$('[data-view]').forEach(function (a) {
       a.addEventListener('click', function (e) {
         e.preventDefault();
@@ -405,16 +433,22 @@
     $('#m-form').addEventListener('submit', function (e) {
       e.preventDefault();
       var msg = $('.form-msg');
-      var pdf = $('#f-pdf').files[0], audio = $('#f-audio').files[0];
+      var audio = $('#f-audio').files[0];
       var upd = {
         id: m.id, title: $('#m-title').value.trim(), intro: $('#m-intro').value.trim(),
         questions: $('#m-q').value.split('\n').map(function (q) { return q.trim(); }).filter(Boolean),
-        pdf_path: m.pdf_path, pdf_name: m.pdf_name,
         audio_path: removeAudio ? null : m.audio_path, audio_name: removeAudio ? null : m.audio_name
       };
-      msg.textContent = (pdf || audio) ? 'Dateien werden hochgeladen …' : 'Wird gespeichert …';
+      var all = docs.slice();
+      msg.textContent = (audio || pending.length) ? 'Dateien werden hochgeladen …' : 'Wird gespeichert …';
       var steps = Promise.resolve();
-      if (pdf) steps = steps.then(function () { return Reise.admin.uploadFile(m, 'pdf', pdf); }).then(function (r) { upd.pdf_path = r.path; upd.pdf_name = r.name; });
+      pending.forEach(function (f) {
+        steps = steps.then(function () { return Reise.admin.uploadFile(m, 'doc', f); }).then(function (r) { all.push({ path: r.path, name: r.name }); });
+      });
+      steps = steps.then(function () {
+        upd.pdf_path = all[0] ? all[0].path : null; upd.pdf_name = all[0] ? all[0].name : null;
+        upd.extra_docs = all.slice(1).map(function (d) { return { path: d.path, name: d.name }; });
+      });
       if (audio) steps = steps.then(function () { return Reise.admin.uploadFile(m, 'audio', audio); }).then(function (r) { upd.audio_path = r.path; upd.audio_name = r.name; });
       steps.then(function () { return Reise.admin.saveModule(upd); }).then(reload).then(function () {
         UI.toast('Modul ' + m.number + ' gespeichert.'); viewModuleEdit(m.number);
@@ -473,15 +507,17 @@
       root.innerHTML = '<div class="loading">' + esc(e.message) + '</div>';
     });
   }
-  function showLogin() {
+  function showLogin(notice) {
     ready = false;
     UI.loginView(root, {
+      notice: typeof notice === 'string' ? notice : '',
       eyebrow: 'Deine Reise', title: 'Verwaltung', lead: 'Nur für das Innercraft-Team.', onDone: enter,
       demoUsers: [{ email: 'carla@innercraft.com', label: 'Als Verwaltung testen' }]
     });
   }
   function start() {
-    Reise.session().then(function (s) { return s ? Reise.me() : null; }).then(enter).catch(showLogin);
+    if (UI.handleAuthLink(root, { eyebrow: 'Deine Reise', showLogin: showLogin, onDone: start })) return;
+    Reise.session().then(function (s) { return s ? Reise.me() : null; }).then(enter).catch(function () { showLogin(); });
   }
   window.addEventListener('hashchange', function () { if (ready) route(); });
   start();
