@@ -114,7 +114,7 @@
       '<div class="field"><label for="l-pw">Passwort</label><input class="input" id="l-pw" type="password" autocomplete="current-password" required /></div>' +
       '<button class="btn btn-light" type="submit">Anmelden</button>' +
       '<p class="form-msg" role="alert"></p></form>' +
-      '<p class="login-help">Passwort vergessen? Schreib uns an <a href="mailto:' + esc(Reise.kontakt) + '">' + esc(Reise.kontakt) + '</a> — wir schicken dir neue Zugangsdaten.</p>' +
+      '<p class="login-help"><button type="button" class="link-btn" data-forgot>Passwort vergessen?</button></p>' +
       (demo ? '<div class="demo-logins"><p>Demo ausprobieren — ohne Passwort:</p>' +
         (opts.demoUsers || []).map(function (u) {
           return '<button type="button" class="btn btn-ghost btn-small" data-demo-login="' + esc(u.email) + '">' + esc(u.label) + '</button>';
@@ -123,6 +123,10 @@
     bindChrome(root, {});
     var form = root.querySelector('form');
     var msg = root.querySelector('.form-msg');
+    if (opts.notice) msg.textContent = opts.notice;
+    root.querySelector('[data-forgot]').addEventListener('click', function () {
+      forgotView(root, opts, root.querySelector('#l-email').value.trim());
+    });
     function go(email, pw) {
       msg.textContent = 'Anmeldung läuft …';
       Reise.signIn(email, pw).then(function () { return Reise.me(); }).then(function (me) {
@@ -139,6 +143,88 @@
     root.querySelectorAll('[data-demo-login]').forEach(function (b) {
       b.addEventListener('click', function () { go(b.getAttribute('data-demo-login'), ''); });
     });
+  }
+
+  /* Passwort vergessen: E-Mail eingeben, Link anfordern */
+  function forgotView(root, opts, email) {
+    var demo = Reise.mode === 'demo';
+    root.innerHTML = demoBar() +
+      '<main class="login-page"><div class="login-card">' +
+      '<span class="r-logo" aria-hidden="true"></span>' +
+      '<p class="eyebrow" style="color:var(--gold)">' + esc(opts.eyebrow || 'Innercraft Purpose Guiding') + '</p>' +
+      '<h1>Passwort vergessen?</h1>' +
+      '<p class="lead">Gib deine E-Mail-Adresse ein. Wir schicken dir einen Link, mit dem du ein neues Passwort festlegst.</p>' +
+      '<form class="login-form" novalidate>' +
+      '<div class="field"><label for="f-email">E-Mail</label><input class="input" id="f-email" type="email" autocomplete="username" required value="' + esc(email || '') + '" /></div>' +
+      '<button class="btn btn-light" type="submit">Link schicken</button>' +
+      '<p class="form-msg" role="alert"></p></form>' +
+      '<p class="login-help"><button type="button" class="link-btn" data-back>Zurück zur Anmeldung</button></p>' +
+      '<p class="login-help" style="margin-top:.8rem">Kommt keine E-Mail an? Schreib uns an <a href="mailto:' + esc(Reise.kontakt) + '">' + esc(Reise.kontakt) + '</a>.</p>' +
+      '</div></main>';
+    bindChrome(root, {});
+    var form = root.querySelector('form'), msg = root.querySelector('.form-msg'), btn = form.querySelector('button');
+    root.querySelector('[data-back]').addEventListener('click', function () { loginView(root, opts); });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var em = root.querySelector('#f-email').value.trim();
+      if (!/^\S+@\S+\.\S+$/.test(em)) { msg.textContent = 'Bitte gib eine gültige E-Mail-Adresse ein.'; return; }
+      msg.textContent = 'Wird gesendet …'; btn.disabled = true;
+      Reise.requestReset(em).then(function () {
+        form.innerHTML = '<p class="form-msg" role="status" style="text-align:center">Falls es zu <strong>' + esc(em) + '</strong> einen Zugang gibt, ist jetzt eine E-Mail mit einem Link unterwegs. Schau bitte auch im Spam-Ordner nach.' +
+          (demo ? '<br><br>(Demo: Es wird keine echte E-Mail verschickt.)' : '') + '</p>';
+      }).catch(function (err) { btn.disabled = false; msg.textContent = err.message || 'Das hat nicht geklappt.'; });
+    });
+  }
+
+  /* Neues Passwort festlegen, nachdem der Link aus der E-Mail geöffnet wurde */
+  function newPasswordView(root, opts) {
+    root.innerHTML = demoBar() +
+      '<main class="login-page"><div class="login-card">' +
+      '<span class="r-logo" aria-hidden="true"></span>' +
+      '<p class="eyebrow" style="color:var(--gold)">' + esc(opts.eyebrow || 'Innercraft Purpose Guiding') + '</p>' +
+      '<h1>Neues Passwort</h1>' +
+      '<p class="lead">Leg jetzt dein neues Passwort fest. Mindestens 8 Zeichen.</p>' +
+      '<form class="login-form" novalidate>' +
+      '<div class="field"><label for="np1">Neues Passwort</label><input class="input" id="np1" type="password" autocomplete="new-password" required /></div>' +
+      '<div class="field"><label for="np2">Noch einmal</label><input class="input" id="np2" type="password" autocomplete="new-password" required /></div>' +
+      '<button class="btn btn-light" type="submit">Speichern</button>' +
+      '<p class="form-msg" role="alert"></p></form>' +
+      '</div></main>';
+    bindChrome(root, {});
+    var form = root.querySelector('form'), msg = root.querySelector('.form-msg'), btn = form.querySelector('button');
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var a = root.querySelector('#np1').value, b = root.querySelector('#np2').value;
+      if (a.length < 8) { msg.textContent = 'Bitte mindestens 8 Zeichen.'; return; }
+      if (a !== b) { msg.textContent = 'Die beiden Passwörter stimmen nicht überein.'; return; }
+      msg.textContent = 'Wird gespeichert …'; btn.disabled = true;
+      Reise.changePassword(a).then(function () {
+        Reise.clearAuthLink();
+        toast('Dein neues Passwort ist gespeichert.');
+        opts.onDone();
+      }).catch(function (err) { btn.disabled = false; msg.textContent = err.message; });
+    });
+  }
+
+  /* Beim Start: kommt die Seite von einem E-Mail-Link? Dann diesen zuerst behandeln.
+     Gibt true zurück, wenn die Seite übernommen wurde. */
+  function handleAuthLink(root, opts) {
+    var link = Reise.authLink && Reise.authLink();
+    if (!link) return false;
+    if (link.type === 'error') {
+      Reise.clearAuthLink();
+      opts.showLogin(link.message);
+      return true;
+    }
+    Reise.session().then(function (s) {
+      if (!s) {
+        Reise.clearAuthLink();
+        opts.showLogin('Der Link ist abgelaufen oder wurde schon benutzt. Fordere einfach unten einen neuen an.');
+        return;
+      }
+      newPasswordView(root, { eyebrow: opts.eyebrow, onDone: opts.onDone });
+    }).catch(function () { Reise.clearAuthLink(); opts.showLogin(); });
+    return true;
   }
 
   function changePasswordDialog() {
@@ -167,6 +253,6 @@
 
   window.UI = {
     esc: esc, I: I, toast: toast, dialog: dialog, header: header, bindChrome: bindChrome,
-    loginView: loginView, changePasswordDialog: changePasswordDialog, autoGrow: autoGrow
+    loginView: loginView, handleAuthLink: handleAuthLink, changePasswordDialog: changePasswordDialog, autoGrow: autoGrow
   };
 })();

@@ -48,3 +48,15 @@ E-Mail-Bestätigung aus, Verwaltungszugang `carla@innercraft.com`. Die Supabase-
 - **Ruhepause:** Ein Gratis-Projekt pausiert nach 7 Tagen ganz ohne Nutzung. Per Klick im Supabase-Dashboard läuft es wieder.
 - **Passwort vergessen:** In der Verwaltung auf der Seite der Person „Neues Passwort“ klicken und die E-Mail schicken.
 - **Datenschutz:** Daten liegen in Frankfurt. In die Datenschutzerklärung der Website gehört ein Absatz zu Supabase als Auftragsverarbeiter (DPA im Supabase-Dashboard).
+
+## Passwort vergessen
+
+Auf beiden Anmeldeseiten gibt es den Link **„Passwort vergessen?“**. Supabase schickt dann eine E-Mail mit einem Link; darüber legt man ein neues Passwort fest.
+
+Einmalig in Supabase einstellen:
+
+1. **Authentication → URL Configuration**
+   - Site URL: `https://www.innercraft.com/reise/`
+   - Redirect URLs: `https://www.innercraft.com/reise/**` und `https://scaleupinnercraft.pages.dev/reise/**`
+2. **Authentication → Emails → SMTP Settings**: eigenen Mailversand eintragen (z. B. das Postfach carla@innercraft.com). Ohne eigenes SMTP verschickt Supabase nur sehr wenige E-Mails und nur an Mitglieder des Supabase-Teams.
+3. Optional: **Authentication → Emails → Templates → Reset Password** auf Deutsch umschreiben.

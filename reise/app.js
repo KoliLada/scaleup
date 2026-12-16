@@ -274,8 +274,9 @@
     });
   }
 
-  function showLogin() {
+  function showLogin(notice) {
     UI.loginView(root, {
+      notice: typeof notice === 'string' ? notice : '',
       onDone: enter,
       demoUsers: [
         { email: 'lena@example.com', label: 'Als Lena (Gruppe)' },
@@ -285,6 +286,7 @@
   }
 
   function start() {
+    if (UI.handleAuthLink(root, { showLogin: showLogin, onDone: start })) return;
     Reise.session().then(function (s) { return s ? Reise.me() : null; }).then(enter)
       .catch(function () { showLogin(); });
   }

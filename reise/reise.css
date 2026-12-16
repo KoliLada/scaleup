@@ -280,3 +280,7 @@ a.module-item:hover { transform: translateY(-2px); box-shadow: var(--shadow); bo
   .answer-text { border: 0; padding: 0; background: none; }
   .feedback { background: none; border-left: 2px solid #999; }
 }
+
+/* Passwort vergessen */
+.login-help .link-btn { color: var(--cream); }
+.login-form .form-msg strong { color: var(--cream); }

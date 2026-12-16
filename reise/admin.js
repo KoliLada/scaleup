@@ -495,15 +495,17 @@
       root.innerHTML = '<div class="loading">' + esc(e.message) + '</div>';
     });
   }
-  function showLogin() {
+  function showLogin(notice) {
     ready = false;
     UI.loginView(root, {
+      notice: typeof notice === 'string' ? notice : '',
       eyebrow: 'Deine Reise', title: 'Verwaltung', lead: 'Nur für das Innercraft-Team.', onDone: enter,
       demoUsers: [{ email: 'carla@innercraft.com', label: 'Als Verwaltung testen' }]
     });
   }
   function start() {
-    Reise.session().then(function (s) { return s ? Reise.me() : null; }).then(enter).catch(showLogin);
+    if (UI.handleAuthLink(root, { eyebrow: 'Deine Reise', showLogin: showLogin, onDone: start })) return;
+    Reise.session().then(function (s) { return s ? Reise.me() : null; }).then(enter).catch(function () { showLogin(); });
   }
   window.addEventListener('hashchange', function () { if (ready) route(); });
   start();

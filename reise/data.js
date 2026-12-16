@@ -12,6 +12,17 @@
   var MODULE_COUNT = 12;
   var INTERVAL_DAYS = 14;
 
+  /* Kommt die Seite von einem Link aus einer E-Mail (Passwort zurücksetzen)?
+     Muss sofort beim Laden gelesen werden, bevor der Hash-Router ihn ändert. */
+  var AUTH_LINK = (function () {
+    var h = location.hash || '';
+    if (/[#&]type=recovery/.test(h)) return { type: 'recovery' };
+    if (/[#&](error_code|error_description)=/.test(h)) {
+      return { type: 'error', message: 'Der Link ist abgelaufen oder wurde schon benutzt. Fordere einfach unten einen neuen an.' };
+    }
+    return null;
+  })();
+
   /* ---------- Datums-Helfer (Tage als 'YYYY-MM-DD', lokale Zeit) ---------- */
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function toStr(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
@@ -186,6 +197,7 @@
     signOut: function () { var s = demoLoad(); s.session = null; demoSave(s); return delay(); },
     session: function () { var s = demoLoad(); return delay(s.session ? { id: s.session } : null); },
     changePassword: function () { return delay(); },
+    requestReset: function () { return delay(); },
     me: function () {
       var s = demoLoad();
       return delay(clone(s.profiles.filter(function (p) { return p.id === s.session; })[0] || null));
@@ -341,6 +353,8 @@
     if (/Invalid login credentials/i.test(m)) return 'E-Mail oder Passwort stimmen nicht.';
     if (/already registered|already been registered/i.test(m)) return 'Diese E-Mail-Adresse hat schon einen Zugang.';
     if (/Password should be at least/i.test(m)) return 'Das Passwort muss mindestens 8 Zeichen haben.';
+    if (/rate limit|only request this after/i.test(m)) return 'Gerade wurden zu viele E-Mails angefordert. Bitte versuch es in ein paar Minuten noch einmal.';
+    if (/should be different from the old/i.test(m)) return 'Bitte wähle ein anderes Passwort als das bisherige.';
     if (/Failed to fetch|NetworkError/i.test(m)) return 'Keine Verbindung zum Server. Bitte prüfe deine Internetverbindung.';
     return m;
   }
@@ -373,6 +387,11 @@
     },
     changePassword: function (pw) {
       return sb().then(function (c) { return c.auth.updateUser({ password: pw }); }).then(check);
+    },
+    requestReset: function (email) {
+      return sb().then(function (c) {
+        return c.auth.resetPasswordForEmail(email.trim(), { redirectTo: location.origin + location.pathname });
+      }).then(check);
     },
     me: function () {
       return sb().then(function (c) {
@@ -525,6 +544,12 @@
   var api = LIVE ? Live : Demo;
   api.mode = LIVE ? 'live' : 'demo';
   api.kontakt = CFG.kontakt || 'carla@innercraft.com';
+  api.authLink = function () { return AUTH_LINK; };
+  api.clearAuthLink = function () {
+    AUTH_LINK = null;
+    if (history.replaceState) history.replaceState(null, '', location.pathname + location.search);
+    else location.hash = '';
+  };
   api.util = {
     today: today, addDays: addDays, fmtDate: fmtDate, fmtShort: fmtShort,
     effectiveRelease: effectiveRelease, isOpen: isOpen, randomPassword: randomPassword,
