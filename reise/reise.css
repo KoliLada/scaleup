@@ -331,3 +331,10 @@ a.module-item:hover { transform: translateY(-2px); box-shadow: var(--shadow); bo
 .doc-admin-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
 .doc-admin-list li.muted { border-style: dashed; background: transparent; }
 .doc-admin-name { flex: 1 1 200px; word-break: break-word; }
+
+/* Treffen → Freischaltplan */
+.meet-card h3 { margin: 0; }
+.meet-row { display: grid; grid-template-columns: 9rem 11rem minmax(0, 1fr); gap: .4rem 1rem; align-items: center; padding: .45rem 0; border-top: 1px solid var(--line); }
+.meet-row label { font-family: var(--sans); font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
+.meet-row .input { padding: .45rem .7rem; font-size: 1rem; }
+@media (max-width: 640px) { .meet-row { grid-template-columns: 1fr 1fr; } .meet-row > span { grid-column: 1 / -1; } }

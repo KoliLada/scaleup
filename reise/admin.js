@@ -48,6 +48,53 @@
   function subOf(userId, moduleId) {
     return snap.submissions.filter(function (s) { return s.user_id === userId && s.module_id === moduleId; })[0] || null;
   }
+  /* ---------- Freischaltung nach Treffen ----------
+     Modul 1 öffnet am Start. Nach jedem Treffen öffnet am Tag danach das nächste Modul
+     und zwei Wochen später noch eines. Noch unbekannte Treffen werden 4 Wochen
+     nach dem vorigen angenommen. */
+  function meetingCount() { return Math.ceil((snap.modules.length - 1) / 2); }
+  function planFromMeetings(start, meetings) {
+    var n = snap.modules.length, out = [start], last = null;
+    for (var k = 0; out.length < n; k++) {
+      var m = meetings[k] || (last ? U.addDays(last, 28) : start);
+      last = m;
+      out.push(U.addDays(m, 1));
+      if (out.length < n) out.push(U.addDays(m, 1 + U.INTERVAL_DAYS));
+    }
+    return out;
+  }
+  function meetingsFromDates(dates) {
+    var res = [];
+    for (var i = 1; i < dates.length; i += 2) res.push(dates[i] ? U.addDays(dates[i], -1) : '');
+    return res;
+  }
+  function meetingsCard(dates) {
+    var meets = meetingsFromDates(dates);
+    var rows = '';
+    for (var k = 0; k < meetingCount(); k++) {
+      var a = 2 * k + 2, b = 2 * k + 3;
+      rows += '<div class="meet-row"><label for="mt-' + k + '">' + (k + 1) + '. Treffen</label>' +
+        '<input class="input" type="date" id="mt-' + k + '" data-meet="' + k + '" value="' + esc(meets[k] || '') + '" />' +
+        '<span class="small muted">Modul ' + a + ' am Tag danach' + (b <= snap.modules.length ? ', Modul ' + b + ' zwei Wochen später' : '') + '</span></div>';
+    }
+    return '<div class="card meet-card"><h3>Treffen</h3>' +
+      '<p class="small muted" style="margin:.3rem 0 1rem">Trag eure Treffen ein. Am Tag nach jedem Treffen öffnet das nächste Modul, zwei Wochen später das darauffolgende. ' +
+      'Treffen, die noch nicht feststehen, lässt du leer: Sie werden vier Wochen nach dem vorigen angenommen, und du trägst sie später nach.</p>' +
+      '<div class="meet-row"><label for="mt-start">Modul 1 öffnet am</label><input class="input" type="date" id="mt-start" value="' + esc(dates[0] || '') + '" /><span></span></div>' +
+      rows +
+      '<button type="button" class="btn btn-small" id="mt-apply" style="margin-top:1rem">Plan aus Treffen übernehmen</button></div>';
+  }
+  function bindMeetings(apply) {
+    $('#mt-apply').addEventListener('click', function () {
+      var start = $('#mt-start').value;
+      var meets = $$('[data-meet]').map(function (i) { return i.value; });
+      if (!start) { UI.toast('Bitte zuerst eintragen, wann Modul 1 öffnet.'); return; }
+      var dates = planFromMeetings(start, meets);
+      UI.dialog({ title: 'Plan übernehmen?', text: 'Alle ' + dates.length + ' Module bekommen neue Daten. Modul 2 öffnet am ' + U.fmtDate(dates[1]) + ', Modul ' + dates.length + ' am ' + U.fmtDate(dates[dates.length - 1]) + '.', ok: 'Übernehmen' })
+        .then(function (ok) { if (ok) return apply(dates); }).catch(fail);
+    });
+  }
+
   function stats(p) {
     var open = 0, sent = 0, waiting = 0;
     snap.modules.forEach(function (m) {
@@ -89,9 +136,9 @@
       '<fieldset style="border:0;padding:0;margin:1.4rem 0 0"><legend class="field" style="padding:0"><label style="margin:0">Art der Begleitung</label></legend>' +
       '<label style="display:flex;gap:.6rem;align-items:center;margin:.6rem 0"><input type="radio" name="kind" value="group"' + (groups ? ' checked' : ' disabled') + ' /> Gruppe ' +
       '<select class="select" id="n-group" style="max-width:260px;margin-left:.4rem"' + (groups ? '' : ' disabled') + '>' + (groups || '<option>Noch keine Gruppe</option>') + '</select></label>' +
-      '<label style="display:flex;gap:.6rem;align-items:center;flex-wrap:wrap"><input type="radio" name="kind" value="solo"' + (groups ? '' : ' checked') + ' /> Einzelguiding, Start am ' +
+      '<label style="display:flex;gap:.6rem;align-items:center;flex-wrap:wrap"><input type="radio" name="kind" value="solo"' + (groups ? '' : ' checked') + ' /> Einzelguiding, erstes Treffen am ' +
       '<input class="input" id="n-start" type="date" value="' + U.today() + '" style="max-width:190px" /></label>' +
-      '<p class="muted small" style="margin:.6rem 0 0">Bei Einzelguiding öffnet sich ab dem Start alle ' + U.INTERVAL_DAYS + ' Tage ein neues Modul. Du kannst jedes Datum später ändern.</p></fieldset>' +
+      '<p class="muted small" style="margin:.6rem 0 0">Modul 1 öffnet am Tag des ersten Treffens, Modul 2 am Tag danach, Modul 3 zwei Wochen später. Weitere Treffen trägst du auf der Seite der Person ein, sobald sie feststehen.</p></fieldset>' +
       '<div class="field" style="margin-top:1.4rem"><label for="n-pw">Passwort</label><input class="input" id="n-pw" value="' + esc(U.randomPassword()) + '" /></div>' +
       '<p class="form-msg" style="color:var(--clay)"></p>' +
       '<button class="btn" type="submit" style="margin-top:.6rem">Zugang anlegen</button></form>');
@@ -108,8 +155,9 @@
       var start = $('#n-start').value || U.today();
       Reise.admin.createClient({ name: name, email: email, password: pw, group_id: groupId }).then(function (p) {
         if (kind !== 'solo') return p;
+        var dates = planFromMeetings(start, [start]);
         return Promise.all(snap.modules.map(function (m, i) {
-          return Reise.admin.setRelease(p.id, m.id, U.addDays(start, i * U.INTERVAL_DAYS));
+          return Reise.admin.setRelease(p.id, m.id, dates[i]);
         })).then(function () { return p; });
       }).then(function (p) {
         return reload().then(function () { viewWelcome(p, pw, true); });
@@ -184,7 +232,8 @@
 
     page('clients', esc(p.name || p.email), '<a class="back" href="#/" style="margin:0">← Klient:innen</a>',
       '<div class="overview">' +
-      '<section><div class="section-title"><h2>Module &amp; Freischaltung</h2></div><ul class="module-list">' + mods + '</ul></section>' +
+      '<section>' + (p.group_id ? '' : meetingsCard(snap.modules.map(function (m) { return U.effectiveRelease(p, m.id, snap.schedule, snap.releases).date || ''; })) + '<div style="height:2rem"></div>') +
+      '<div class="section-title"><h2>Module &amp; Freischaltung</h2></div><ul class="module-list">' + mods + '</ul></section>' +
       '<aside class="side">' +
       '<div class="card"><h3>Zugang</h3>' +
       '<div class="field"><label for="p-name">Name</label><input class="input" id="p-name" value="' + esc(p.name) + '" /></div>' +
@@ -197,6 +246,11 @@
       '<div class="card card-dark"><p class="eyebrow">Stand</p><h3>' + s.open + ' von ' + snap.modules.length + ' Modulen geöffnet</h3>' +
       '<p>' + s.sent + ' Reflexion' + (s.sent === 1 ? '' : 'en') + ' abgeschickt' + (s.waiting ? ', ' + s.waiting + ' davon ohne Rückmeldung.' : '.') + '</p></div>' +
       '</aside></div>', esc(p.email) + ' · ' + esc(p.group_id ? groupName(p.group_id) : 'Einzelguiding'));
+
+    if (!p.group_id) bindMeetings(function (dates) {
+      return Promise.all(snap.modules.map(function (m, i) { return Reise.admin.setRelease(p.id, m.id, dates[i]); }))
+        .then(reload).then(function () { UI.toast('Plan aktualisiert.'); viewPerson(p.id); });
+    });
 
     $('#p-save').addEventListener('click', function () {
       Reise.admin.updateClient(p.id, { name: $('#p-name').value.trim(), group_id: $('#p-group').value || null })
@@ -294,8 +348,13 @@
     var g = isNew ? { name: '', start_date: U.today() } : snap.groups.filter(function (x) { return x.id === id; })[0];
     if (!g) { location.hash = '#/gruppen'; return; }
     var members = isNew ? [] : snap.clients.filter(function (c) { return c.group_id === g.id; });
-    var plan = isNew ? '' : '<section style="margin-top:2.4rem"><div class="section-title"><h2>Freischaltplan</h2>' +
-      '<button type="button" class="btn btn-outline btn-small" id="g-recalc">Ab Startdatum alle ' + U.INTERVAL_DAYS + ' Tage</button></div>' +
+    var gDates = snap.modules.map(function (m) {
+      var x = snap.schedule.filter(function (y) { return y.group_id === g.id && y.module_id === m.id; })[0];
+      return x ? x.release_date : '';
+    });
+    var plan = isNew ? '' : '<section style="margin-top:2.4rem">' + meetingsCard(gDates) +
+      '<div class="section-title" style="margin-top:2rem"><h2>Freischaltplan</h2></div>' +
+      '<p class="small muted" style="margin:-.4rem 0 1rem">Einzelne Daten kannst du hier auch direkt ändern.</p>' +
       '<ul class="module-list">' + snap.modules.map(function (m) {
         var s = snap.schedule.filter(function (x) { return x.group_id === g.id && x.module_id === m.id; })[0];
         return '<li class="module-item" style="grid-template-columns:3.2rem minmax(0,1fr) auto"><span class="module-num">' + m.number + '</span>' +
@@ -309,7 +368,7 @@
       '<div class="field" style="margin-top:1rem"><label for="g-start">Start (Modul 1)</label><input class="input" type="date" id="g-start" value="' + esc(g.start_date || '') + '" style="max-width:200px" /></div>' +
       '<div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1.2rem"><button type="button" class="btn btn-small" id="g-save">' + (isNew ? 'Gruppe anlegen' : 'Speichern') + '</button>' +
       (isNew ? '' : '<button type="button" class="btn btn-outline btn-small" id="g-del">Gruppe löschen</button>') + '</div>' +
-      (isNew ? '<p class="muted small" style="margin-top:1rem">Der Plan wird automatisch erstellt: Modul 1 am Starttag, danach alle ' + U.INTERVAL_DAYS + ' Tage ein neues Modul.</p>' : '') +
+      (isNew ? '<p class="muted small" style="margin-top:1rem">Danach trägst du eure Treffen ein. Am Tag nach jedem Treffen öffnet ein Modul, zwei Wochen später das nächste.</p>' : '') +
       '</div>' + plan + '</div>' +
       (isNew ? '' : '<aside class="side"><div class="card"><h3>Teilnehmende</h3>' +
         (members.length ? '<ul style="padding-left:1.1rem;margin:.6rem 0 0">' + members.map(function (c) {
@@ -317,16 +376,16 @@
         }).join('') + '</ul>' : '<p>Noch niemand. Ordne Personen über „Neue Person“ oder auf ihrer Seite dieser Gruppe zu.</p>') + '</div></aside>') +
       '</div>');
 
-    function planFrom(groupId, start) {
+    function planFrom(groupId, dates) {
       return Promise.all(snap.modules.map(function (m, i) {
-        return Reise.admin.setSchedule(groupId, m.id, U.addDays(start, i * U.INTERVAL_DAYS));
+        return Reise.admin.setSchedule(groupId, m.id, dates[i] || null);
       }));
     }
     $('#g-save').addEventListener('click', function () {
       var name = $('#g-name').value.trim(), start = $('#g-start').value;
       if (!name || !start) { UI.toast('Bitte Name und Startdatum angeben.'); return; }
       Reise.admin.saveGroup({ id: isNew ? undefined : g.id, name: name, start_date: start }).then(function (saved) {
-        return (isNew ? planFrom(saved.id, start) : Promise.resolve()).then(reload).then(function () {
+        return (isNew ? planFrom(saved.id, planFromMeetings(start, [start])) : Promise.resolve()).then(reload).then(function () {
           UI.toast(isNew ? 'Gruppe angelegt.' : 'Gespeichert.');
           if (isNew) location.hash = '#/gruppe/' + saved.id; else viewGroup(g.id);
         });
@@ -340,14 +399,8 @@
           return Reise.admin.deleteGroup(g.id).then(reload).then(function () { UI.toast('Gruppe gelöscht.'); location.hash = '#/gruppen'; });
         }).catch(fail);
     });
-    $('#g-recalc').addEventListener('click', function () {
-      var start = $('#g-start').value;
-      if (!start) { UI.toast('Bitte zuerst ein Startdatum eintragen.'); return; }
-      UI.dialog({ title: 'Plan neu berechnen?', text: 'Alle Daten werden ab ' + U.fmtDate(start) + ' im Abstand von ' + U.INTERVAL_DAYS + ' Tagen neu gesetzt.', ok: 'Neu berechnen' })
-        .then(function (ok) {
-          if (!ok) return;
-          return planFrom(g.id, start).then(reload).then(function () { UI.toast('Plan aktualisiert.'); viewGroup(g.id); });
-        }).catch(fail);
+    bindMeetings(function (dates) {
+      return planFrom(g.id, dates).then(reload).then(function () { UI.toast('Plan aktualisiert.'); viewGroup(g.id); });
     });
     $$('[data-sched]').forEach(function (inp) {
       inp.addEventListener('change', function () {
