@@ -113,6 +113,12 @@
         '<div class="resource-actions"><a class="btn btn-small" href="' + esc(m.pdf_url) + '" target="_blank" rel="noopener">' + I.open + ' Lesen</a>' +
         '<a class="btn btn-outline btn-small" href="' + esc(m.pdf_download) + '" download="' + esc(m.pdf_name || '') + '">' + I.download + ' Herunterladen</a></div></div>';
     }
+    (m.extra || []).forEach(function (d) {
+      res += '<div class="resource"><div class="resource-head">' + I.pdf +
+        '<div><div class="r-kind">Dokument</div><div class="r-name">' + esc(d.name || 'Dokument.pdf') + '</div></div></div>' +
+        '<div class="resource-actions"><a class="btn btn-small" href="' + esc(d.url) + '" target="_blank" rel="noopener">' + I.open + ' Lesen</a>' +
+        '<a class="btn btn-outline btn-small" href="' + esc(d.download) + '" download="' + esc(d.name || '') + '">' + I.download + ' Herunterladen</a></div></div>';
+    });
     if (m.audio_url) {
       res += '<div class="resource"><div class="resource-head">' + I.audio +
         '<div><div class="r-kind">Meditation</div><div class="r-name">' + esc(m.audio_name || 'Meditation') + '</div></div></div>' +

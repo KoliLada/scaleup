@@ -360,7 +360,8 @@
   /* ---------------- Module ---------------- */
   function viewModules() {
     var list = snap.modules.map(function (m) {
-      var parts = [m.pdf_path ? 'PDF' : 'kein PDF', m.audio_path ? 'Meditation' : null, (m.questions || []).length + ' Fragen'].filter(Boolean);
+      var nx = (m.extra_docs || []).length;
+      var parts = [m.pdf_path ? 'PDF' : 'kein PDF', nx ? nx + ' weitere' + (nx === 1 ? 's Dokument' : ' Dokumente') : null, m.audio_path ? 'Meditation' : null, (m.questions || []).length + ' Fragen'].filter(Boolean);
       return '<li><a class="module-item" href="#/modul/' + m.number + '">' +
         '<span class="module-num">' + m.number + '</span><span><span class="m-title">' + esc(m.title || 'Ohne Titel') + '</span>' +
         '<span class="m-meta" style="display:block">' + esc(parts.join(' · ')) + '</span></span>' +
@@ -386,12 +387,28 @@
       '<div class="field" style="margin-top:1.2rem"><label for="m-intro">Einleitung (kurz, erscheint oben auf der Modulseite)</label><textarea class="textarea" id="m-intro" style="min-height:6rem">' + esc(m.intro) + '</textarea></div>' +
       fileRow('pdf', 'PDF-Dokument', 'application/pdf,.pdf') +
       fileRow('audio', 'Meditation (optional, MP3 oder M4A)', 'audio/*,.mp3,.m4a,.wav') +
+      '<div class="field" style="margin-top:1.4rem"><label for="f-extra">Weitere Dokumente (optional, z. B. Richtlinien zum Weitergeben)</label>' +
+      '<ul class="small" id="cur-extra" style="margin:.2rem 0 .6rem;padding-left:1.1rem"></ul>' +
+      '<input type="file" id="f-extra" accept="application/pdf,.pdf" multiple class="sans small" /></div>' +
       '<div class="field" style="margin-top:1.4rem"><label for="m-q">Reflexionsfragen — eine Frage pro Zeile</label>' +
       '<textarea class="textarea" id="m-q" style="min-height:12rem">' + esc((m.questions || []).join('\n')) + '</textarea></div>' +
       '<p class="form-msg" style="color:var(--clay)"></p>' +
       '<button class="btn" type="submit">Speichern</button></form>');
 
     var removeAudio = false;
+    var extra = (m.extra_docs || []).slice();
+    function drawExtra() {
+      var ul = $('#cur-extra');
+      ul.innerHTML = extra.length ? extra.map(function (d, i) {
+        return '<li><a href="#" data-extra-view="' + i + '">' + esc(d.name) + '</a> · <button type="button" class="link-btn" data-extra-rm="' + i + '">entfernen</button></li>';
+      }).join('') : '<li class="muted" style="list-style:none;margin-left:-1.1rem">Noch keine weiteren Dokumente</li>';
+      ul.querySelectorAll('[data-extra-rm]').forEach(function (b) { b.addEventListener('click', function () { extra.splice(+b.getAttribute('data-extra-rm'), 1); drawExtra(); }); });
+      ul.querySelectorAll('[data-extra-view]').forEach(function (a) { a.addEventListener('click', function (e) {
+        e.preventDefault(); var w = window.open('', '_blank');
+        Reise.admin.fileUrl(extra[+a.getAttribute('data-extra-view')].path).then(function (u) { if (u && w) w.location = u; else if (w) w.close(); });
+      }); });
+    }
+    drawExtra();
     $$('[data-view]').forEach(function (a) {
       a.addEventListener('click', function (e) {
         e.preventDefault();
@@ -410,12 +427,17 @@
         id: m.id, title: $('#m-title').value.trim(), intro: $('#m-intro').value.trim(),
         questions: $('#m-q').value.split('\n').map(function (q) { return q.trim(); }).filter(Boolean),
         pdf_path: m.pdf_path, pdf_name: m.pdf_name,
-        audio_path: removeAudio ? null : m.audio_path, audio_name: removeAudio ? null : m.audio_name
+        audio_path: removeAudio ? null : m.audio_path, audio_name: removeAudio ? null : m.audio_name,
+        extra_docs: extra.slice()
       };
-      msg.textContent = (pdf || audio) ? 'Dateien werden hochgeladen …' : 'Wird gespeichert …';
+      var extraFiles = Array.prototype.slice.call($('#f-extra').files);
+      msg.textContent = (pdf || audio || extraFiles.length) ? 'Dateien werden hochgeladen …' : 'Wird gespeichert …';
       var steps = Promise.resolve();
       if (pdf) steps = steps.then(function () { return Reise.admin.uploadFile(m, 'pdf', pdf); }).then(function (r) { upd.pdf_path = r.path; upd.pdf_name = r.name; });
       if (audio) steps = steps.then(function () { return Reise.admin.uploadFile(m, 'audio', audio); }).then(function (r) { upd.audio_path = r.path; upd.audio_name = r.name; });
+      extraFiles.forEach(function (f) {
+        steps = steps.then(function () { return Reise.admin.uploadFile(m, 'extra', f); }).then(function (r) { upd.extra_docs.push({ path: r.path, name: r.name }); });
+      });
       steps.then(function () { return Reise.admin.saveModule(upd); }).then(reload).then(function () {
         UI.toast('Modul ' + m.number + ' gespeichert.'); viewModuleEdit(m.number);
       }).catch(function (err) { msg.textContent = err.message; });

@@ -207,6 +207,7 @@
           questions: open ? m.questions : [],
           pdf_name: open ? m.pdf_name : null, pdf_url: pdf, pdf_download: pdf,
           audio_name: open ? m.audio_name : null, audio_url: audio, audio_download: audio,
+          extra: open ? (m.extra_docs || []).map(function (d) { var u = demoFileUrl(d.path); return { name: d.name, url: u, download: u }; }).filter(function (d) { return d.url; }) : [],
           status: sub.status || null, answers: sub.answers || [], feedback: sub.feedback || [],
           submitted_at: sub.submitted_at || null, feedback_at: sub.feedback_at || null
         };
@@ -393,12 +394,16 @@
         rows.forEach(function (m) {
           if (m.pdf_path) { paths.push(m.pdf_path); names[m.pdf_path] = m.pdf_name; }
           if (m.audio_path) { paths.push(m.audio_path); names[m.audio_path] = m.audio_name; }
+          (m.extra_docs || []).forEach(function (d) { if (d && d.path) { paths.push(d.path); names[d.path] = d.name; } });
         });
         return signedUrls(client, paths, names).then(function (urls) {
           return rows.map(function (m) {
             var p = urls[m.pdf_path] || {}, a = urls[m.audio_path] || {};
             m.pdf_url = p.view || null; m.pdf_download = p.download || null;
             m.audio_url = a.view || null; m.audio_download = a.download || null;
+            m.extra = (m.extra_docs || []).filter(function (d) { return d && urls[d.path]; }).map(function (d) {
+              return { name: d.name, url: urls[d.path].view, download: urls[d.path].download };
+            });
             m.answers = m.answers || []; m.feedback = m.feedback || []; m.questions = m.questions || [];
             return m;
           });
@@ -482,6 +487,7 @@
           return c.from('modules').update({
             title: m.title, intro: m.intro, questions: m.questions,
             pdf_path: m.pdf_path, pdf_name: m.pdf_name, audio_path: m.audio_path, audio_name: m.audio_name,
+            extra_docs: m.extra_docs || [],
             updated_at: new Date().toISOString()
           }).eq('id', m.id);
         }).then(check);

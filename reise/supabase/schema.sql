@@ -35,8 +35,11 @@ create table if not exists public.modules (
   audio_path  text,
   audio_name  text,
   questions   jsonb not null default '[]',
+  extra_docs  jsonb not null default '[]',  -- weitere Dokumente: [{"path": …, "name": …}]
   updated_at  timestamptz not null default now()
 );
+
+alter table public.modules add column if not exists extra_docs jsonb not null default '[]';
 
 -- Freischaltplan einer Gruppe
 create table if not exists public.group_schedule (
@@ -118,10 +121,11 @@ create trigger on_auth_user_created after insert on auth.users
 -- ---------- Funktionen für Klient:innen ----------------------------------
 
 -- Alle Module der angemeldeten Person; Inhalte nur, wenn freigeschaltet
+drop function if exists public.my_journey();
 create or replace function public.my_journey()
 returns table (
   id uuid, number int, title text, intro text, release_date date, open boolean,
-  pdf_path text, pdf_name text, audio_path text, audio_name text, questions jsonb,
+  pdf_path text, pdf_name text, audio_path text, audio_name text, questions jsonb, extra_docs jsonb,
   status text, answers jsonb, feedback jsonb, submitted_at timestamptz, feedback_at timestamptz
 )
 language sql stable security definer set search_path = public as $$
@@ -133,6 +137,7 @@ language sql stable security definer set search_path = public as $$
          case when o.is_open then m.audio_path end,
          case when o.is_open then m.audio_name end,
          case when o.is_open then m.questions else '[]'::jsonb end,
+         case when o.is_open then m.extra_docs else '[]'::jsonb end,
          s.status, s.answers, s.feedback, s.submitted_at, s.feedback_at
     from modules m
     cross join lateral (
@@ -173,7 +178,8 @@ create or replace function public.can_read_file(p_name text) returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (
     select 1 from modules m
-     where (m.pdf_path = p_name or m.audio_path = p_name)
+     where (m.pdf_path = p_name or m.audio_path = p_name
+            or exists (select 1 from jsonb_array_elements(m.extra_docs) d where d ->> 'path' = p_name))
        and public.module_open(auth.uid(), m.id)
   );
 $$;
